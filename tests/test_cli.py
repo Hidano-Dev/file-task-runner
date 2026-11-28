@@ -1,9 +1,11 @@
+import shutil
 import sys
 
 import pytest
 
 from conftest import python_cmd, toml_str, write
 from file_task_runner import cli
+from file_task_runner.config import builtin_tasks_dir
 
 COPY = "import sys, shutil; shutil.copy(sys.argv[1], sys.argv[2])"
 FAIL_ON_B = "import sys; sys.exit(1 if sys.argv[1].endswith('b.txt') else 0)"
@@ -135,3 +137,28 @@ def test_script_task_runs_builtin_docx2md(home, tmp_path):
         z.writestr("word/document.xml", xml)
     assert run("docx2md", str(docx)) == 0
     assert (tmp_path / "a.md").read_text(encoding="utf-8") == "# Title\n- item 一\nbody\n"
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_builtin_convert2flac_downsamples_and_moves_unity_meta(home, tmp_path):
+    import subprocess
+
+    src = tmp_path / "日本語 96k.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=0.2:r=96000",
+                    "-c:a", "pcm_s24le", str(src)], check=True)
+    write(tmp_path / "日本語 96k.wav.meta", "guid: x\n")
+    assert run("convert2flac", str(tmp_path)) == 0
+    out = tmp_path / "日本語 96k.flac"
+    info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=sample_rate,sample_fmt",
+                           "-of", "csv=p=0", str(out)], capture_output=True, text=True, check=True)
+    assert info.stdout.strip() == "s16,48000"
+    assert (tmp_path / "日本語 96k.flac.meta").read_text(encoding="utf-8") == "guid: x\n"
+    assert not (tmp_path / "日本語 96k.wav.meta").exists()
+    assert src.exists()
+
+
+def test_convert2flac_target_rate():
+    sys.path.insert(0, str(builtin_tasks_dir()))
+    from convert2flac import target_rate
+
+    assert [target_rate(r) for r in (22050, 44100, 48000, 88200, 96000, 176400, 192000)] == [
+        22050, 44100, 48000, 44100, 48000, 44100, 48000]
