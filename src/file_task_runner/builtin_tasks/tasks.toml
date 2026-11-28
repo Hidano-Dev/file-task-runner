@@ -33,6 +33,13 @@ output = "{dir}/{stem}.wav"
 ext = [".mp3", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".aiff", ".aif",
        ".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"]
 
+# Lossless sources only (lossy -> FLAC just grows the file). FLAC sources are excluded
+# because the output would overwrite the input.
+[convert2flac]
+script = "convert2flac.py"
+output = "{dir}/{stem}.flac"
+ext = [".wav", ".aiff", ".aif"]
+
 [sha256]
 script = "sha256.py"
 output = "{dir}/{stem}.sha256"

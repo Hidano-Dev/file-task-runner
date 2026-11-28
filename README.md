@@ -81,6 +81,7 @@ pause = "on_error"
 | タスク | 内容 |
 |---|---|
 | `convert2mp4` / `convert2mp3` / `convert2png` / `convert2wav` | ffmpeg で変換（wav は 22050Hz / mono / pcm_s16le） |
+| `convert2flac` | wav / aiff を FLAC に変換（48kHz 超は 48k / 44.1k に、常に 16bit）。隣に `<元ファイル>.meta` があれば `<出力>.flac.meta` にリネーム（Unity の GUID 引き継ぎ） |
 | `convert2mp3_split` | L/R チャンネルを `_left.mp3` / `_right.mp3` に分割 |
 | `sha256` | SHA-256 を sha256sum 形式（`<hash> *<name>`）で `.sha256` に保存 |
 | `claude_translate_jp` | claude CLI で日本語訳し `_jp` 付きで保存 |
