@@ -12,7 +12,7 @@ FAIL_ON_B = "import sys; sys.exit(1 if sys.argv[1].endswith('b.txt') else 0)"
 
 
 def run(*args: str) -> int:
-    return cli.main([*args, "--no-pause"])
+    return cli.main([*args, "--no-pause", "--delete-source", "no"])
 
 
 def add_task(home, body: str) -> None:
@@ -175,6 +175,55 @@ def test_split_then_convert2flac_is_bit_exact_for_16bit_source(home, tmp_path):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=0.2:r=48000",
                     "-f", "lavfi", "-i", "sine=f=1000:d=0.2:r=48000", "-filter_complex", "amerge",
                     "-c:a", "pcm_s16le", str(src)], check=True)
-    assert run("convert2wav_split", str(src)) == 0
+    assert run("split_channels", str(src)) == 0
     assert run("convert2flac", str(tmp_path / "st_left.wav")) == 0
     assert md5("-i", str(tmp_path / "st_left.flac")) == md5("-i", str(src), "-af", "pan=mono|c0=c0")
+
+def test_script_exit_code_3_counts_as_skipped(home, tmp_path, capsys):
+    write(home / "tasks" / "skip_b.py", "import sys\nsys.exit(3 if sys.argv[1].endswith('b.txt') else 0)\n")
+    add_task(home, '[t]\nscript = "skip_b.py"\noutput = "{dir}/{stem}.out"\n')
+    write(tmp_path / "in" / "a.txt")
+    write(tmp_path / "in" / "b.txt")
+    assert run("t", str(tmp_path / "in")) == 0
+    out = capsys.readouterr().out
+    assert "ok 1" in out and "skipped 1" in out
+
+
+@pytest.mark.parametrize(("answer", "deleted"), [("y", True), ("s", False)])
+def test_delete_source_ask(home, tmp_path, monkeypatch, answer, deleted):
+    add_task(home, f'[copy]\ncmd = {python_cmd(COPY)}\noutput = "{{dir}}/{{stem}}.bak"\n'
+                   'ext = [".txt"]\ndelete_source = "ask"\n')
+    src = write(tmp_path / "a.txt", "A")
+    monkeypatch.setattr("builtins.input", lambda _: answer)
+    assert cli.main(["copy", str(src), "--no-pause"]) == 0
+    assert (tmp_path / "a.bak").read_text() == "A"
+    assert src.exists() is not deleted
+
+
+def test_delete_source_keeps_failed_inputs(home, tmp_path):
+    add_task(home, f'[t]\ncmd = {python_cmd(FAIL_ON_B)}\noutput = "{{dir}}/{{stem}}.out"\n'
+                   'delete_source = "ask"\n')
+    a, b = write(tmp_path / "a.txt"), write(tmp_path / "b.txt")
+    # The command writes no output, so even the succeeded job keeps its input.
+    cli.main(["t", str(tmp_path), "--no-pause", "--delete-source", "yes"])
+    assert a.exists() and b.exists()
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_split_channels_keeps_24bit_and_skips_mono(home, tmp_path, capsys):
+    import subprocess
+
+    st = tmp_path / "st.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=0.2:r=48000",
+                    "-af", "aformat=sample_fmts=dbl,volume=0.3", "-ac", "2", "-sample_fmt", "s32",
+                    "-c:a", "flac", str(st)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=0.2",
+                    str(tmp_path / "mono.wav")], check=True)
+    write(tmp_path / "note.txt")
+    assert run("split_channels", str(tmp_path)) == 0
+    fmt = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,channels",
+                          "-of", "csv=p=0", str(tmp_path / "st_left.wav")],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    assert fmt == "pcm_s24le,1"
+    assert not (tmp_path / "mono_left.wav").exists()
+    assert "skipped 2" in capsys.readouterr().out

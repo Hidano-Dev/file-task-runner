@@ -6,7 +6,7 @@ import argparse
 import subprocess
 import sys
 
-from . import conflicts, executor
+from . import cleanup, conflicts, executor
 from .colors import RED, color
 from .config import ConfigError, Task, current_os, load_tasks, user_tasks_dir
 from .expand import expand_paths
@@ -42,6 +42,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--on-exists", choices=ON_EXISTS, default="ask",
                    help="what to do when output files already exist (default: ask)")
     p.add_argument("--no-pause", action="store_true", help="never wait for Enter at the end")
+    p.add_argument("--delete-source", choices=(cleanup.ASK, cleanup.YES, cleanup.NO),
+                   help="delete inputs of succeeded files afterwards (default: the task's delete_source)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("list", help="list available tasks")
@@ -106,10 +108,22 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
 
     summary = executor.run_jobs(jobs)
     executor.print_summary(summary, expansion.missing, expansion.filtered)
+    _maybe_delete_sources(args, task, summary)
     failed = summary.has_errors or bool(expansion.missing)
     if summary.interrupted:
         return 130, task.pause
     return (1 if failed else 0), task.pause
+
+
+def _maybe_delete_sources(args: argparse.Namespace, task: Task, summary: executor.Summary) -> None:
+    mode = args.delete_source or (cleanup.ASK if task.delete_source == "ask" else cleanup.NO)
+    if mode == cleanup.NO or summary.interrupted:
+        return
+    paths = cleanup.deletable(summary.ok)
+    if not paths:
+        return
+    if mode == cleanup.YES or cleanup.ask_delete(paths):
+        cleanup.delete_sources(paths)
 
 
 def cmd_list(args: argparse.Namespace) -> int:
