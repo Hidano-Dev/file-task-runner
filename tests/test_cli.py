@@ -162,3 +162,19 @@ def test_convert2flac_target_rate():
 
     assert [target_rate(r) for r in (22050, 44100, 48000, 88200, 96000, 176400, 192000)] == [
         22050, 44100, 48000, 44100, 48000, 44100, 48000]
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_split_then_convert2flac_is_bit_exact_for_16bit_source(home, tmp_path):
+    import subprocess
+
+    def md5(*args: str) -> str:
+        return subprocess.run(["ffmpeg", "-v", "error", *args, "-f", "md5", "-"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    src = tmp_path / "st.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=0.2:r=48000",
+                    "-f", "lavfi", "-i", "sine=f=1000:d=0.2:r=48000", "-filter_complex", "amerge",
+                    "-c:a", "pcm_s16le", str(src)], check=True)
+    assert run("convert2wav_split", str(src)) == 0
+    assert run("convert2flac", str(tmp_path / "st_left.wav")) == 0
+    assert md5("-i", str(tmp_path / "st_left.flac")) == md5("-i", str(src), "-af", "pan=mono|c0=c0")

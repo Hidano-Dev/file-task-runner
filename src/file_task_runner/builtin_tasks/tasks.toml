@@ -22,6 +22,15 @@ output = ["{dir}/{stem}_left.mp3", "{dir}/{stem}_right.mp3"]
 ext = [".wav", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".aiff", ".aif", ".mp3",
        ".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"]
 
+# Lossless version of convert2mp3_split (24bit PCM, so 24bit sources keep their depth).
+# Chain with convert2flac to compress only the channel you need.
+[convert2wav_split]
+cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}",
+       "-af", "pan=mono|c0=c0", "-c:a", "pcm_s24le", "{output[0]}",
+       "-af", "pan=mono|c0=c1", "-c:a", "pcm_s24le", "{output[1]}"]
+output = ["{dir}/{stem}_left.wav", "{dir}/{stem}_right.wav"]
+ext = [".wav", ".flac", ".aiff", ".aif"]
+
 [convert2png]
 cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}", "{output}"]
 output = "{dir}/{stem}.png"
