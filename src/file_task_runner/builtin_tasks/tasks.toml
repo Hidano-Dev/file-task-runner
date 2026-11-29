@@ -14,13 +14,11 @@ output = "{dir}/{stem}.mp3"
 ext = [".wav", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".aiff", ".aif",
        ".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"]
 
-[convert2mp3_split]
-cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}",
-       "-af", "pan=mono|c0=c0", "{output[0]}",
-       "-af", "pan=mono|c0=c1", "{output[1]}"]
-output = ["{dir}/{stem}_left.mp3", "{dir}/{stem}_right.mp3"]
-ext = [".wav", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".aiff", ".aif", ".mp3",
-       ".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"]
+# Any file with a stereo audio stream (no ext filter; the script skips the rest).
+# Lossless mono wav per channel; chain with convert2flac / convert2mp3 as needed.
+[split_channels]
+script = "split_channels.py"
+output = ["{dir}/{stem}_left.wav", "{dir}/{stem}_right.wav"]
 
 [convert2png]
 cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}", "{output}"]
@@ -39,6 +37,7 @@ ext = [".mp3", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".aiff", ".aif"
 script = "convert2flac.py"
 output = "{dir}/{stem}.flac"
 ext = [".wav", ".aiff", ".aif"]
+delete_source = "ask"
 
 [sha256]
 script = "sha256.py"

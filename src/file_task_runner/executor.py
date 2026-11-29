@@ -17,6 +17,10 @@ OK = "ok"
 FAILED = "failed"
 SKIPPED = "skipped"
 
+# A `script` task exits with this code to say the file is not applicable (e.g. no audio).
+# Not applied to `cmd` tasks: external tools may use 3 as an ordinary error code.
+SKIP_EXIT_CODE = 3
+
 
 @dataclass
 class Summary:
@@ -85,6 +89,8 @@ def run_job(job: Job) -> tuple[str, str]:
             code = subprocess.run(argv).returncode
     except OSError as e:
         return FAILED, str(e)
+    if code == SKIP_EXIT_CODE and job.task.script is not None:
+        return SKIPPED, "not applicable"
     if code != 0:
         return FAILED, f"exit code {code}"
     return OK, ""
