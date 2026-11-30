@@ -37,7 +37,7 @@ runner <task> <ファイル or フォルダ ...>
 
 | コマンド | 内容 |
 |---|---|
-| `runner <task> <path...>` | タスクを実行（`--on-exists overwrite\|rename\|skip\|cancel` で確認を省略、`--no-pause` で終了時に待たない、`--delete-source ask\|yes\|no` で元ファイル削除の扱いを指定） |
+| `runner <task> <path...>` | タスクを実行（`--on-exists overwrite\|rename\|skip\|cancel` で確認を省略、`--no-pause` で終了時に待たない、`--delete-source ask\|yes\|no` で元ファイル削除の扱い、`--rename-meta ask\|yes\|no` で Unity `.meta` リネームの扱いを指定） |
 | `runner list` | タスク一覧 |
 | `runner install` / `runner uninstall` | Windows「送る」/ macOS クイックアクションを作成・削除（タスクを追加したら `install` し直す） |
 | `runner open-config` | ユーザー設定フォルダを開く |
@@ -70,7 +70,8 @@ pause = "on_error"
 | `ext` | 対象拡張子 |
 | `os` | `["windows"]` / `["macos"]` |
 | `pause` | `"always"`（既定）/ `"on_error"` / `"never"` |
-| `delete_source` | `"never"`（既定）/ `"ask"`: 全ファイル処理後、成功したファイルの元ファイルを削除するか `[Y]/[S]` で 1 回だけ確認 |
+| `rename_meta` | `"never"`（既定）/ `"ask"`: 全ファイル処理後、成功したファイル（出力 1 つのタスクのみ）の `<元ファイル>.meta` を `<出力>.meta` にリネームするか `[Y]/[S]` で 1 回だけ確認（Unity の GUID 引き継ぎ）。出力側に `.meta` が既にあれば触らない |
+| `delete_source` | `"never"`（既定）/ `"ask"`: 全ファイル処理後、成功したファイルの元ファイルを削除するか `[Y]/[S]` で 1 回だけ確認。出力が全部できたものだけが対象（出力のないタスクでは削除しない）。残っている `<元ファイル>.meta` も一緒に削除。`rename_meta` と両方あるときはリネーム → 削除の順に聞く |
 | `description` | 一覧・メニューに表示する名前 |
 
 プレースホルダ: `{path}` `{dir}` `{name}` `{stem}` `{ext}` `{output}`。
@@ -81,9 +82,9 @@ pause = "on_error"
 
 | タスク | 内容 |
 |---|---|
-| `convert2mp4` / `convert2mp3` / `convert2png` / `convert2wav` | ffmpeg で変換（wav は 22050Hz / mono / pcm_s16le） |
-| `convert2flac` | wav / aiff を FLAC に変換（48kHz 超は 48k / 44.1k に、常に 16bit。精度が落ちるときだけディザ）。完了後に元ファイルを削除するか確認。隣に `<元ファイル>.meta` があれば `<出力>.flac.meta` にリネーム（Unity の GUID 引き継ぎ） |
-| `split_channels` | ステレオ音声を持つファイル（拡張子不問）の L/R を `_left.wav` / `_right.wav` に分割。元のサンプル形式のまま（劣化なし）。必要なチャンネルだけ `convert2flac` などにかける |
+| `convert2mp4` / `convert2mp3` / `convert2png` / `convert2wav` | ffmpeg で変換（wav は 22050Hz / mono / pcm_s16le）。完了後に `.meta` リネームと元ファイル削除を確認 |
+| `convert2flac` | wav / aiff を FLAC に変換（48kHz 超は 48k / 44.1k に、常に 16bit。精度が落ちるときだけディザ）。完了後に `.meta` リネームと元ファイル削除を確認 |
+| `split_channels` | ステレオ音声を持つファイル（拡張子不問）の L/R を `_left.wav` / `_right.wav` に分割。元のサンプル形式のまま（劣化なし）。必要なチャンネルだけ `convert2flac` などにかける。完了後に元ファイル削除を確認 |
 | `sha256` | SHA-256 を sha256sum 形式（`<hash> *<name>`）で `.sha256` に保存 |
 | `claude_translate_jp` | claude CLI で日本語訳し `_jp` 付きで保存 |
 | `image_resize_1024` | 1024x1024 にリサイズして `output/` に保存 |

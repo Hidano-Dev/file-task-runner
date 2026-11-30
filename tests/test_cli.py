@@ -12,7 +12,7 @@ FAIL_ON_B = "import sys; sys.exit(1 if sys.argv[1].endswith('b.txt') else 0)"
 
 
 def run(*args: str) -> int:
-    return cli.main([*args, "--no-pause", "--delete-source", "no"])
+    return cli.main([*args, "--no-pause", "--delete-source", "no", "--rename-meta", "no"])
 
 
 def add_task(home, body: str) -> None:
@@ -146,7 +146,8 @@ def test_builtin_convert2flac_downsamples_and_moves_unity_meta(home, tmp_path):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=0.2:r=96000",
                     "-c:a", "pcm_s24le", str(src)], check=True)
     write(tmp_path / "日本語 96k.wav.meta", "guid: x\n")
-    assert run("convert2flac", str(tmp_path)) == 0
+    assert cli.main(["convert2flac", str(tmp_path), "--no-pause",
+                     "--rename-meta", "yes", "--delete-source", "no"]) == 0
     out = tmp_path / "日本語 96k.flac"
     info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=sample_rate,sample_fmt",
                            "-of", "csv=p=0", str(out)], capture_output=True, text=True, check=True)
@@ -207,6 +208,50 @@ def test_delete_source_keeps_failed_inputs(home, tmp_path):
     # The command writes no output, so even the succeeded job keeps its input.
     cli.main(["t", str(tmp_path), "--no-pause", "--delete-source", "yes"])
     assert a.exists() and b.exists()
+
+
+def test_delete_source_never_deletes_inputs_of_tasks_without_output(home, tmp_path):
+    add_task(home, f'[t]\ncmd = [{toml_str(sys.executable)}, "-c", ""]\n')
+    src = write(tmp_path / "a.txt")
+    assert cli.main(["t", str(src), "--no-pause", "--delete-source", "yes"]) == 0
+    assert src.exists()
+
+
+META_TASK = (f'[copy]\ncmd = {python_cmd(COPY)}\noutput = "{{dir}}/{{stem}}.bak"\next = [".txt"]\n'
+             'rename_meta = "ask"\ndelete_source = "ask"\n')
+
+
+@pytest.mark.parametrize(("answer", "renamed"), [("y", True), ("s", False)])
+def test_rename_meta_ask(home, tmp_path, monkeypatch, answer, renamed):
+    add_task(home, META_TASK)
+    src = write(tmp_path / "a.txt", "A")
+    write(tmp_path / "a.txt.meta", "guid: x\n")
+    answers = iter([answer, "s"])  # rename prompt, then delete prompt
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert cli.main(["copy", str(src), "--no-pause"]) == 0
+    assert (tmp_path / "a.bak.meta").exists() is renamed
+    assert (tmp_path / "a.txt.meta").exists() is not renamed
+    assert src.exists()
+
+
+def test_rename_meta_keeps_existing_output_meta(home, tmp_path, capsys):
+    add_task(home, META_TASK)
+    src = write(tmp_path / "a.txt", "A")
+    write(tmp_path / "a.txt.meta", "guid: old\n")
+    write(tmp_path / "a.bak.meta", "guid: new\n")
+    cli.main(["copy", str(src), "--no-pause", "--rename-meta", "yes", "--delete-source", "no"])
+    assert (tmp_path / "a.bak.meta").read_text() == "guid: new\n"
+    assert (tmp_path / "a.txt.meta").exists()
+    assert "a.txt.meta is not renamed" in capsys.readouterr().out
+
+
+def test_delete_source_also_deletes_leftover_meta(home, tmp_path):
+    add_task(home, META_TASK)
+    src = write(tmp_path / "a.txt", "A")
+    write(tmp_path / "a.txt.meta", "guid: x\n")
+    cli.main(["copy", str(src), "--no-pause", "--rename-meta", "no", "--delete-source", "yes"])
+    assert not src.exists() and not (tmp_path / "a.txt.meta").exists()
+    assert (tmp_path / "a.bak").exists()
 
 
 @pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
