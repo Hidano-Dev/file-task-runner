@@ -13,14 +13,14 @@ APP_NAME = "file-task-runner"
 HOME_ENV = "FILE_TASK_RUNNER_HOME"
 
 PAUSE_MODES = ("always", "on_error", "never")
-DELETE_SOURCE_MODES = ("never", "ask")
+POST_STEP_MODES = ("never", "ask")  # delete_source / rename_meta
 OS_NAMES = ("windows", "macos")
 # Task names become CLI arguments and shortcut arguments, so keep them shell-safe.
 TASK_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 # Names that would be shadowed by subcommands in `runner <task> ...`.
 RESERVED_NAMES = frozenset({"run", "list", "install", "uninstall", "open-config"})
 ALLOWED_KEYS = frozenset({"cmd", "script", "output", "stdout", "ext", "os", "pause", "description",
-                          "delete_source"})
+                          "delete_source", "rename_meta"})
 
 
 class ConfigError(Exception):
@@ -40,6 +40,7 @@ class Task:
     pause: str = "always"
     description: str = ""
     delete_source: str = "never"
+    rename_meta: str = "never"
 
     @property
     def label(self) -> str:
@@ -149,9 +150,11 @@ def _parse_task(name: str, body: object, source: Path) -> Task:
     if pause not in PAUSE_MODES:
         raise ConfigError(f"{where}: 'pause' must be one of {', '.join(PAUSE_MODES)}")
 
-    delete_source = body.get("delete_source", "never")
-    if delete_source not in DELETE_SOURCE_MODES:
-        raise ConfigError(f"{where}: 'delete_source' must be one of {', '.join(DELETE_SOURCE_MODES)}")
+    post_steps = {}
+    for key in ("delete_source", "rename_meta"):
+        post_steps[key] = body.get(key, "never")
+        if post_steps[key] not in POST_STEP_MODES:
+            raise ConfigError(f"{where}: '{key}' must be one of {', '.join(POST_STEP_MODES)}")
 
     description = body.get("description", "")
     if not isinstance(description, str):
@@ -168,7 +171,7 @@ def _parse_task(name: str, body: object, source: Path) -> Task:
         os=os_list,
         pause=pause,
         description=description,
-        delete_source=delete_source,
+        **post_steps,
     )
 
 

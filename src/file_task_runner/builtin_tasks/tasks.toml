@@ -2,34 +2,46 @@
 # To change one, define a task with the same name in the user tasks folder (`runner open-config`).
 #
 # ffmpeg always gets -y: the runner has already asked about existing outputs before running.
+#
+# Conversions ask afterwards (once per run) whether to rename Unity <input>.meta to
+# <output>.meta (keeps the GUID) and whether to delete the inputs of succeeded files.
 
 [convert2mp4]
 cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}", "{output}"]
 output = "{dir}/{stem}.mp4"
 ext = [".mov", ".avi", ".mkv", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg", ".mts", ".m2ts", ".ts", ".gif"]
+delete_source = "ask"
+rename_meta = "ask"
 
 [convert2mp3]
 cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}", "{output}"]
 output = "{dir}/{stem}.mp3"
 ext = [".wav", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".aiff", ".aif",
        ".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"]
+delete_source = "ask"
+rename_meta = "ask"
 
 # Any file with a stereo audio stream (no ext filter; the script skips the rest).
 # Lossless mono wav per channel; chain with convert2flac / convert2mp3 as needed.
 [split_channels]
 script = "split_channels.py"
 output = ["{dir}/{stem}_left.wav", "{dir}/{stem}_right.wav"]
+delete_source = "ask"
 
 [convert2png]
 cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}", "{output}"]
 output = "{dir}/{stem}.png"
 ext = [".jpg", ".jpeg", ".bmp", ".tga", ".tif", ".tiff", ".webp", ".gif", ".dds", ".exr", ".hdr"]
+delete_source = "ask"
+rename_meta = "ask"
 
 [convert2wav]
 cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}", "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "{output}"]
 output = "{dir}/{stem}.wav"
 ext = [".mp3", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".aiff", ".aif",
        ".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"]
+delete_source = "ask"
+rename_meta = "ask"
 
 # Lossless sources only (lossy -> FLAC just grows the file). FLAC sources are excluded
 # because the output would overwrite the input.
@@ -38,6 +50,7 @@ script = "convert2flac.py"
 output = "{dir}/{stem}.flac"
 ext = [".wav", ".aiff", ".aif"]
 delete_source = "ask"
+rename_meta = "ask"
 
 [sha256]
 script = "sha256.py"
@@ -60,6 +73,8 @@ ext = [".png", ".tga", ".jpg", ".jpeg", ".bmp", ".psd", ".exr", ".tif", ".tiff",
 [ffprobe_simple]
 script = "ffprobe_simple.py"
 ext = [".mp4", ".mov", ".avi", ".mkv", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg", ".mts", ".m2ts", ".ts", ".gif"]
+delete_source = "ask"
+rename_meta = "ask"
 
 [docx2md]
 script = "docx2text.py"

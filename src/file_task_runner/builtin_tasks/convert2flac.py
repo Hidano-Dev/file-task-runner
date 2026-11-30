@@ -3,11 +3,11 @@
 Sample rate: above 48kHz it is lowered to 44.1kHz (88.2k, 176.4k, ...) or 48kHz (96k, 192k, ...),
 whichever divides it evenly; 48kHz or less is kept. Bit depth is always 16bit.
 Dither is applied only when real precision is lost: a 24/32bit file whose samples use no more
-than 16 bits (e.g. 16bit material padded by convert2wav_split or a DAW export) and needs no
-resampling is converted bit-exactly.
+than 16 bits (e.g. 16bit material padded by a DAW export) and needs no resampling is converted
+bit-exactly.
 
-Unity: if `<input>.meta` exists (e.g. `foo.wav.meta`), it is renamed to `<output>.meta`
-(`foo.flac.meta`) so the asset GUID carries over. The input file itself is left in place.
+Unity `.meta` renaming and input deletion are done by the runner afterwards (rename_meta /
+delete_source in tasks.toml).
 
 Usage: convert2flac.py <input> <output.flac>
 """
@@ -60,18 +60,6 @@ def target_rate(rate: int) -> int:
     return 44100 if rate % 44100 == 0 else MAX_RATE
 
 
-def rename_unity_meta(src: Path, dst: Path) -> None:
-    meta = src.with_name(src.name + ".meta")
-    if not meta.is_file():
-        return
-    new_meta = dst.with_name(dst.name + ".meta")
-    if new_meta.exists():
-        print(f"WARN: {new_meta.name} already exists, {meta.name} was not renamed")
-        return
-    meta.rename(new_meta)
-    print(f"Meta: {meta.name} -> {new_meta.name}")
-
-
 def main() -> int:
     src, dst = Path(sys.argv[1]), Path(sys.argv[2])
     info = probe(src)
@@ -93,7 +81,6 @@ def main() -> int:
         return code
 
     print(f"Converted: {dst.name}  ({rate}Hz -> {new_rate}Hz / 16bit, dither: {dither})")
-    rename_unity_meta(src, dst)
     return 0
 
 
