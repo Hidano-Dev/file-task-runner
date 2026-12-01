@@ -39,6 +39,17 @@ def test_failures_are_listed_and_exit_code_is_1(home, tmp_path, capsys):
     assert "failed 1" in out and "b.txt  (exit code 1)" in out
 
 
+def test_missing_required_command_stops_before_running(home, tmp_path, capsys):
+    add_task(home, f'[t]\ncmd = {python_cmd(COPY)}\noutput = "{{dir}}/{{stem}}.bak"\n'
+                   'requires = ["ffmpeg", "no-such-command-xyz"]\n')
+    write(tmp_path / "a.txt")
+    assert run("t", str(tmp_path / "a.txt")) == 2
+    assert not (tmp_path / "a.bak").exists()
+    err = capsys.readouterr().err
+    assert "no-such-command-xyz" in err
+    assert ("ffmpeg" in err.split("\n")[0]) == (shutil.which("ffmpeg") is None)
+
+
 def test_stdout_is_saved_to_file(home, tmp_path):
     add_task(home, f'[t]\ncmd = [{toml_str(sys.executable)}, "-c", "print(42)"]\nstdout = "{{dir}}/{{stem}}.out"\n')
     write(tmp_path / "a.txt")
@@ -111,7 +122,7 @@ def test_pause_modes(home, tmp_path, monkeypatch):
 
 def test_list(home, capsys):
     assert cli.main(["list"]) == 0
-    assert "convert2mp4" in capsys.readouterr().out
+    assert "convert_mp4" in capsys.readouterr().out
 
 
 def test_builtin_sha256(home, tmp_path):
@@ -139,14 +150,14 @@ def test_script_task_runs_builtin_docx2md(home, tmp_path):
     assert (tmp_path / "a.md").read_text(encoding="utf-8") == "# Title\n- item 一\nbody\n"
 
 @pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
-def test_builtin_convert2flac_downsamples_and_moves_unity_meta(home, tmp_path):
+def test_builtin_convert_flac_downsamples_and_moves_unity_meta(home, tmp_path):
     import subprocess
 
     src = tmp_path / "日本語 96k.wav"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=0.2:r=96000",
                     "-c:a", "pcm_s24le", str(src)], check=True)
     write(tmp_path / "日本語 96k.wav.meta", "guid: x\n")
-    assert cli.main(["convert2flac", str(tmp_path), "--no-pause",
+    assert cli.main(["convert_flac", str(tmp_path), "--no-pause",
                      "--rename-meta", "yes", "--delete-source", "no"]) == 0
     out = tmp_path / "日本語 96k.flac"
     info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=sample_rate,sample_fmt",
@@ -157,15 +168,33 @@ def test_builtin_convert2flac_downsamples_and_moves_unity_meta(home, tmp_path):
     assert src.exists()
 
 
-def test_convert2flac_target_rate():
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_builtin_convert_hap_pads_to_multiple_of_4_and_copies_audio(home, tmp_path):
+    import subprocess
+
+    encoders = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+    if " hap " not in encoders:
+        pytest.skip("ffmpeg has no HAP encoder")
+    src = tmp_path / "clip.mov"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=66x34:d=0.2:r=30",
+                    "-f", "lavfi", "-i", "sine=d=0.2", "-c:v", "mjpeg", "-c:a", "pcm_s16le",
+                    "-shortest", str(src)], check=True)
+    assert run("convert_hap", str(src)) == 0
+    info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height",
+                           "-of", "csv=p=0", str(tmp_path / "clip_hap.mov")],
+                          capture_output=True, text=True, check=True)
+    assert info.stdout.split() == ["hap,68,36", "pcm_s16le"]
+
+
+def test_convert_flac_target_rate():
     sys.path.insert(0, str(builtin_tasks_dir()))
-    from convert2flac import target_rate
+    from convert_flac import target_rate
 
     assert [target_rate(r) for r in (22050, 44100, 48000, 88200, 96000, 176400, 192000)] == [
         22050, 44100, 48000, 44100, 48000, 44100, 48000]
 
 @pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
-def test_split_then_convert2flac_is_bit_exact_for_16bit_source(home, tmp_path):
+def test_split_then_convert_flac_is_bit_exact_for_16bit_source(home, tmp_path):
     import subprocess
 
     def md5(*args: str) -> str:
@@ -177,7 +206,7 @@ def test_split_then_convert2flac_is_bit_exact_for_16bit_source(home, tmp_path):
                     "-f", "lavfi", "-i", "sine=f=1000:d=0.2:r=48000", "-filter_complex", "amerge",
                     "-c:a", "pcm_s16le", str(src)], check=True)
     assert run("split_channels", str(src)) == 0
-    assert run("convert2flac", str(tmp_path / "st_left.wav")) == 0
+    assert run("convert_flac", str(tmp_path / "st_left.wav")) == 0
     assert md5("-i", str(tmp_path / "st_left.flac")) == md5("-i", str(src), "-af", "pan=mono|c0=c0")
 
 def test_script_exit_code_3_counts_as_skipped(home, tmp_path, capsys):

@@ -6,7 +6,8 @@ from file_task_runner.config import ConfigError, builtin_tasks_dir, load_file, l
 
 def test_builtin_tasks_load_and_scripts_exist():
     tasks = load_tasks([builtin_tasks_dir()])
-    assert {"convert2mp4", "image_resize", "check_image_size", "docx2md"} <= set(tasks)
+    assert {"convert_mp4", "image_resize", "check_image_size", "docx2md"} <= set(tasks)
+    assert tasks["convert_flac"].requires == ("ffmpeg", "ffprobe")
     assert [p.name for p in tasks["image_resize"].params] == ["size"]
     for task in tasks.values():
         if task.script is not None:

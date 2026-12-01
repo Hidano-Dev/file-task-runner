@@ -1,23 +1,35 @@
 # Built-in tasks ported from the old sequential_execution .bat files.
 # To change one, define a task with the same name in the user tasks folder (`runner open-config`).
 #
+# requires: commands checked on PATH before running (with install hints when missing).
 # ffmpeg always gets -y: the runner has already asked about existing outputs before running.
 #
 # Tasks that change the file name or extension ask afterwards (once per run) whether to rename
 # Unity <input>.meta to <output>.meta (keeps the GUID) and whether to delete the inputs of
 # succeeded files.
 
-[convert2mp4]
+[convert_mp4]
+requires = ["ffmpeg"]
 cmd = ["ffmpeg", "-hide_banner", "-y", "-i", "{path}", "{output}"]
 output = "{dir}/{stem}.mp4"
 ext = [".mov", ".avi", ".mkv", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg", ".mts", ".m2ts", ".ts", ".gif"]
 delete_source = "ask"
 rename_meta = "ask"
 
+# Hap 1 (DXT1) only; the output gets a _hap suffix because the source is also .mov.
+[convert_hap]
+requires = ["ffmpeg", "ffprobe"]
+script = "convert_hap.py"
+output = "{dir}/{stem}_hap.mov"
+ext = [".mov"]
+delete_source = "ask"
+rename_meta = "ask"
+
 # Any file with a stereo audio stream (no ext filter; the script skips the rest).
-# Lossless mono wav per channel; chain with convert2flac as needed.
+# Lossless mono wav per channel; chain with convert_flac as needed.
 # rename_meta offers _left.wav first; skipping it offers _right.wav.
 [split_channels]
+requires = ["ffmpeg", "ffprobe"]
 script = "split_channels.py"
 output = ["{dir}/{stem}_left.wav", "{dir}/{stem}_right.wav"]
 delete_source = "ask"
@@ -25,8 +37,9 @@ rename_meta = "ask"
 
 # Lossless sources only (lossy -> FLAC just grows the file). FLAC sources are excluded
 # because the output would overwrite the input.
-[convert2flac]
-script = "convert2flac.py"
+[convert_flac]
+requires = ["ffmpeg", "ffprobe"]
+script = "convert_flac.py"
 output = "{dir}/{stem}.flac"
 ext = [".wav", ".aiff", ".aif"]
 delete_source = "ask"
@@ -37,12 +50,14 @@ script = "sha256.py"
 output = "{dir}/{stem}.sha256"
 
 [claude_translate_jp]
+requires = ["claude"]
 cmd = ["claude", "-p", "{path} のファイルを日本語に訳して、{output} に保存してください。"]
 output = "{dir}/{stem}_jp{ext}"
 ext = [".md", ".txt", ".rst", ".html", ".htm"]
 
 # Size is asked once per run: `1024` (square) or `1920x1080`.
 [image_resize]
+requires = ["ffmpeg"]
 script = "image_resize.py"
 output = "{dir}/{stem}_{size}{ext}"
 ext = [".png", ".jpg", ".jpeg", ".bmp", ".tga", ".tif", ".tiff", ".webp"]
@@ -55,10 +70,12 @@ default = "1024"
 pattern = '[1-9][0-9]*([xX][1-9][0-9]*)?'
 
 [check_image_size]
+requires = ["ffprobe"]
 script = "check_image_size.py"
 ext = [".png", ".tga", ".jpg", ".jpeg", ".bmp", ".psd", ".exr", ".tif", ".tiff", ".hdr", ".dds", ".webp"]
 
 [ffprobe_simple]
+requires = ["ffprobe"]
 script = "ffprobe_simple.py"
 ext = [".mp4", ".mov", ".avi", ".mkv", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg", ".mts", ".m2ts", ".ts", ".gif"]
 

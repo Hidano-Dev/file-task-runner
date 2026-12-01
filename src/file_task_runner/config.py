@@ -20,7 +20,7 @@ TASK_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 # Names that would be shadowed by subcommands in `runner <task> ...`.
 RESERVED_NAMES = frozenset({"run", "list", "install", "uninstall", "open-config"})
 ALLOWED_KEYS = frozenset({"cmd", "script", "output", "stdout", "ext", "os", "pause", "description",
-                          "delete_source", "rename_meta", "params"})
+                          "delete_source", "rename_meta", "params", "requires"})
 PARAM_KEYS = frozenset({"prompt", "default", "pattern"})
 PARAM_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 # Placeholders that path_values() / Job.values() already provide.
@@ -59,6 +59,7 @@ class Task:
     delete_source: str = "never"
     rename_meta: str = "never"
     params: tuple[Param, ...] = ()
+    requires: tuple[str, ...] = ()
 
     @property
     def label(self) -> str:
@@ -178,6 +179,10 @@ def _parse_task(name: str, body: object, source: Path) -> Task:
     if not isinstance(description, str):
         raise ConfigError(f"{where}: 'description' must be a string")
 
+    requires = body.get("requires", [])
+    if not _is_str_list(requires):
+        raise ConfigError(f"{where}: 'requires' must be an array of strings")
+
     return Task(
         name=name,
         source=source,
@@ -190,6 +195,7 @@ def _parse_task(name: str, body: object, source: Path) -> Task:
         pause=pause,
         description=description,
         params=_parse_params(body.get("params", {}), where),
+        requires=tuple(requires),
         **post_steps,
     )
 

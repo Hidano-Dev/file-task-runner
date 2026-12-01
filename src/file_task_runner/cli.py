@@ -6,7 +6,7 @@ import argparse
 import subprocess
 import sys
 
-from . import cleanup, conflicts, executor, params
+from . import cleanup, conflicts, executor, params, requires
 from .colors import RED, YELLOW, color
 from .config import ConfigError, Task, current_os, load_tasks, user_tasks_dir
 from .expand import expand_paths
@@ -95,6 +95,12 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
         return 2, "always"
     if not task.supports(current_os()):
         _error(f"task '{task.name}' is not available on {current_os()}")
+        return 2, "always"
+    absent = requires.missing(task.requires)
+    if absent:
+        lines = requires.help_lines(absent, current_os())
+        _error(lines[0])
+        print("\n".join(lines[1:]), file=sys.stderr)
         return 2, "always"
 
     try:
