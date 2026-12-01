@@ -6,7 +6,7 @@ import argparse
 import subprocess
 import sys
 
-from . import cleanup, conflicts, executor
+from . import cleanup, conflicts, executor, params
 from .colors import RED, YELLOW, color
 from .config import ConfigError, Task, current_os, load_tasks, user_tasks_dir
 from .expand import expand_paths
@@ -47,6 +47,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--rename-meta", choices=(cleanup.ASK, cleanup.YES, cleanup.NO),
                    help="rename Unity <input>.meta to <output>.meta afterwards "
                         "(default: the task's rename_meta)")
+    p.add_argument("--param", action="append", default=[], metavar="NAME=VALUE",
+                   help="value for one of the task's params instead of asking (repeatable)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("list", help="list available tasks")
@@ -95,9 +97,21 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
         _error(f"task '{task.name}' is not available on {current_os()}")
         return 2, "always"
 
+    try:
+        given = params.parse_cli(task, args.param)
+    except params.ParamError as e:
+        _error(str(e))
+        return 2, "always"
+
     expansion = expand_paths(args.paths, task.accepts)
-    jobs = build_jobs(task, expansion.files)
-    print(f"{task.label}: {len(jobs)} file(s)")
+    print(f"{task.label}: {len(expansion.files)} file(s)")
+    values = given
+    if expansion.files:
+        values = params.resolve(task, given)
+        if values is None:
+            print("Cancelled.")
+            return 1, "never"
+    jobs = build_jobs(task, expansion.files, values)
 
     found = conflicts.find_conflicts(jobs)
     if found:
@@ -128,11 +142,17 @@ def _maybe_rename_metas(args: argparse.Namespace, task: Task, summary: executor.
     mode = _post_step_mode(args.rename_meta, task.rename_meta)
     if mode == cleanup.NO:
         return
-    pairs, blocked = cleanup.meta_renames(summary.ok)
-    for meta in blocked:
-        print(color(f"WARN: output .meta already exists, {meta.name} is not renamed", YELLOW))
-    if pairs and (mode == cleanup.YES or cleanup.ask_rename_metas(pairs)):
-        cleanup.rename_metas(pairs)
+    # Multi-output tasks offer the outputs in order: skipping one asks about the next.
+    blocked_any: dict = {}
+    for index in range(max((len(job.outputs) for job in summary.ok), default=0)):
+        pairs, blocked = cleanup.meta_renames(summary.ok, index)
+        blocked_any.update(dict.fromkeys(blocked))
+        if pairs and (mode == cleanup.YES or cleanup.ask_rename_metas(pairs)):
+            cleanup.rename_metas(pairs)
+            break
+    for meta in blocked_any:
+        if meta.is_file():
+            print(color(f"WARN: output .meta already exists, {meta.name} is not renamed", YELLOW))
 
 
 def _maybe_delete_sources(args: argparse.Namespace, task: Task, summary: executor.Summary) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -79,14 +80,15 @@ def run_job(job: Job) -> tuple[str, str]:
     for target in job.targets:
         target.parent.mkdir(parents=True, exist_ok=True)
 
+    env = param_env(job.params)
     try:
         if job.stdout is not None:
             with job.stdout.open("wb") as out:
-                code = subprocess.run(argv, stdout=out).returncode
+                code = subprocess.run(argv, stdout=out, env=env).returncode
             if code != 0:
                 job.stdout.unlink(missing_ok=True)
         else:
-            code = subprocess.run(argv).returncode
+            code = subprocess.run(argv, env=env).returncode
     except OSError as e:
         return FAILED, str(e)
     if code == SKIP_EXIT_CODE and job.task.script is not None:
@@ -94,6 +96,13 @@ def run_job(job: Job) -> tuple[str, str]:
     if code != 0:
         return FAILED, f"exit code {code}"
     return OK, ""
+
+
+def param_env(params: dict[str, str]) -> dict[str, str] | None:
+    """Child environment with `RUNNER_PARAM_<NAME>` for each param (None = inherit as is)."""
+    if not params:
+        return None
+    return {**os.environ, **{f"RUNNER_PARAM_{k.upper()}": v for k, v in params.items()}}
 
 
 def print_summary(

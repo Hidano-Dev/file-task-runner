@@ -21,17 +21,17 @@ def meta_of(path: Path) -> Path:
     return path.with_name(path.name + ".meta")
 
 
-def meta_renames(jobs: list[Job]) -> tuple[list[tuple[Path, Path]], list[Path]]:
-    """(src.meta, out.meta) pairs for succeeded single-output jobs, and the metas that cannot
-    be moved because the output already has one."""
+def meta_renames(jobs: list[Job], index: int = 0) -> tuple[list[tuple[Path, Path]], list[Path]]:
+    """(src.meta, out.meta) pairs moving each job's input .meta to its `index`-th output, and
+    the metas that cannot be moved there because that output already has one."""
     pairs, blocked = [], []
     for job in jobs:
-        if len(job.outputs) != 1 or not job.outputs[0].exists():
+        if len(job.outputs) <= index or not job.outputs[index].exists():
             continue
         meta = meta_of(job.path)
         if not meta.is_file():
             continue
-        new_meta = meta_of(job.outputs[0])
+        new_meta = meta_of(job.outputs[index])
         if new_meta.exists():
             blocked.append(meta)
         else:
