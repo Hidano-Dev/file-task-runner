@@ -4,7 +4,7 @@ from pathlib import Path
 from file_task_runner.config import Task
 from file_task_runner.integrations import macos, read_manifest, safe_filename, windows
 
-TASK = Task(name="convert2mp4", source=Path("t.toml"), cmd=("x",), description='To: "mp4"')
+TASK = Task(name="convert_mp4", source=Path("t.toml"), cmd=("x",), description='To: "mp4"')
 
 
 def test_safe_filename():
@@ -15,7 +15,7 @@ def test_safe_filename():
 def test_windows_shortcut_spec(tmp_path):
     spec = windows.shortcut_spec(TASK, tmp_path)
     assert spec["lnk"] == str(tmp_path / "To_ _mp4_.lnk")
-    assert spec["args"] == "-m file_task_runner run convert2mp4"
+    assert spec["args"] == "-m file_task_runner run convert_mp4"
 
 
 def test_macos_install_and_uninstall(home, tmp_path, monkeypatch):
@@ -25,7 +25,7 @@ def test_macos_install_and_uninstall(home, tmp_path, monkeypatch):
     with (bundle / "Contents" / "document.wflow").open("rb") as f:
         wflow = plistlib.load(f)
     script = wflow["actions"][0]["action"]["ActionParameters"]["COMMAND_STRING"]
-    assert "-m file_task_runner run convert2mp4" in script
+    assert "-m file_task_runner run convert_mp4" in script
     assert 'open -a Terminal "$f"' in script
     assert wflow["workflowMetaData"]["workflowTypeIdentifier"] == "com.apple.Automator.servicesMenu"
     with (bundle / "Contents" / "Info.plist").open("rb") as f:

@@ -9,7 +9,7 @@ bit-exactly.
 Unity `.meta` renaming and input deletion are done by the runner afterwards (rename_meta /
 delete_source in tasks.toml).
 
-Usage: convert2flac.py <input> <output.flac>
+Usage: convert_flac.py <input> <output.flac>
 """
 
 import re
