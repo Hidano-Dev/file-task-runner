@@ -20,11 +20,28 @@ TASK_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 # Names that would be shadowed by subcommands in `runner <task> ...`.
 RESERVED_NAMES = frozenset({"run", "list", "install", "uninstall", "open-config"})
 ALLOWED_KEYS = frozenset({"cmd", "script", "output", "stdout", "ext", "os", "pause", "description",
-                          "delete_source", "rename_meta"})
+                          "delete_source", "rename_meta", "params"})
+PARAM_KEYS = frozenset({"prompt", "default", "pattern"})
+PARAM_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+# Placeholders that path_values() / Job.values() already provide.
+BUILTIN_PLACEHOLDERS = frozenset({"path", "dir", "name", "stem", "ext", "output"})
 
 
 class ConfigError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Param:
+    """A value asked once per run, usable as `{name}` in templates and as env var
+    `RUNNER_PARAM_<NAME>` in scripts."""
+    name: str
+    prompt: str
+    default: str | None = None
+    pattern: re.Pattern[str] | None = None
+
+    def accepts(self, value: str) -> bool:
+        return self.pattern is None or self.pattern.fullmatch(value) is not None
 
 
 @dataclass(frozen=True)
@@ -41,6 +58,7 @@ class Task:
     description: str = ""
     delete_source: str = "never"
     rename_meta: str = "never"
+    params: tuple[Param, ...] = ()
 
     @property
     def label(self) -> str:
@@ -171,8 +189,44 @@ def _parse_task(name: str, body: object, source: Path) -> Task:
         os=os_list,
         pause=pause,
         description=description,
+        params=_parse_params(body.get("params", {}), where),
         **post_steps,
     )
+
+
+def _parse_params(body: object, where: str) -> tuple[Param, ...]:
+    if not isinstance(body, dict):
+        raise ConfigError(f"{where}: 'params' must be a table")
+    params = []
+    for name, spec in body.items():
+        at = f"{where}: params.{name}"
+        if not PARAM_NAME_RE.match(name) or name in BUILTIN_PLACEHOLDERS:
+            raise ConfigError(f"{at}: name must be lowercase letters, digits, '_' and not one of "
+                              f"{', '.join(sorted(BUILTIN_PLACEHOLDERS))}")
+        if not isinstance(spec, dict):
+            raise ConfigError(f"{at}: must be a table")
+        unknown = set(spec) - PARAM_KEYS
+        if unknown:
+            raise ConfigError(f"{at}: unknown key(s): {', '.join(sorted(unknown))}")
+        prompt = spec.get("prompt", name)
+        default = spec.get("default")
+        pattern = spec.get("pattern")
+        if not isinstance(prompt, str):
+            raise ConfigError(f"{at}: 'prompt' must be a string")
+        if default is not None and not isinstance(default, str):
+            raise ConfigError(f"{at}: 'default' must be a string")
+        if pattern is not None:
+            if not isinstance(pattern, str):
+                raise ConfigError(f"{at}: 'pattern' must be a string")
+            try:
+                pattern = re.compile(pattern)
+            except re.error as e:
+                raise ConfigError(f"{at}: invalid 'pattern': {e}") from e
+        param = Param(name=name, prompt=prompt, default=default, pattern=pattern)
+        if default is not None and not param.accepts(default):
+            raise ConfigError(f"{at}: 'default' does not match 'pattern'")
+        params.append(param)
+    return tuple(params)
 
 
 def _is_str_list(value: object, allow_empty: bool = True) -> bool:

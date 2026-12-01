@@ -19,6 +19,8 @@ class Job:
     # Set when the job must not run: an error fails it, a skip reason skips it.
     error: str | None = None
     skip_reason: str | None = None
+    # Values of the task's `params`, asked once per run.
+    params: dict[str, str] = field(default_factory=dict)
 
     @property
     def targets(self) -> list[Path]:
@@ -30,7 +32,7 @@ class Job:
             self.stdout = new
 
     def values(self) -> dict[str, object]:
-        values = path_values(self.path)
+        values = {**self.params, **path_values(self.path)}
         values["output"] = Outputs(str(p) for p in self.outputs)
         return values
 
@@ -46,11 +48,11 @@ def path_key(path: Path) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
-def build_jobs(task: Task, files: list[Path]) -> list[Job]:
+def build_jobs(task: Task, files: list[Path], params: dict[str, str] | None = None) -> list[Job]:
     jobs = []
     for path in files:
-        job = Job(task=task, path=path)
-        values = path_values(path)
+        job = Job(task=task, path=path, params=dict(params or {}))
+        values = {**job.params, **path_values(path)}
         try:
             job.outputs = [render_path(t, values) for t in task.output]
             if task.stdout is not None:

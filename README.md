@@ -37,7 +37,7 @@ runner <task> <ファイル or フォルダ ...>
 
 | コマンド | 内容 |
 |---|---|
-| `runner <task> <path...>` | タスクを実行（`--on-exists overwrite\|rename\|skip\|cancel` で確認を省略、`--no-pause` で終了時に待たない、`--delete-source ask\|yes\|no` で元ファイル削除の扱い、`--rename-meta ask\|yes\|no` で Unity `.meta` リネームの扱いを指定） |
+| `runner <task> <path...>` | タスクを実行（`--on-exists overwrite\|rename\|skip\|cancel` で確認を省略、`--no-pause` で終了時に待たない、`--delete-source ask\|yes\|no` で元ファイル削除の扱い、`--rename-meta ask\|yes\|no` で Unity `.meta` リネームの扱い、`--param 名前=値` でタスクの入力値を指定） |
 | `runner list` | タスク一覧 |
 | `runner install` / `runner uninstall` | Windows「送る」/ macOS クイックアクションを作成・削除（タスクを追加したら `install` し直す） |
 | `runner open-config` | ユーザー設定フォルダを開く |
@@ -70,11 +70,19 @@ pause = "on_error"
 | `ext` | 対象拡張子 |
 | `os` | `["windows"]` / `["macos"]` |
 | `pause` | `"always"`（既定）/ `"on_error"` / `"never"` |
-| `rename_meta` | `"never"`（既定）/ `"ask"`: 全ファイル処理後、成功したファイル（出力 1 つのタスクのみ）の `<元ファイル>.meta` を `<出力>.meta` にリネームするか `[Y]/[S]` で 1 回だけ確認（Unity の GUID 引き継ぎ）。出力側に `.meta` が既にあれば触らない |
+| `rename_meta` | `"never"`（既定）/ `"ask"`: 全ファイル処理後、成功したファイルの `<元ファイル>.meta` を `<出力>.meta` にリネームするか `[Y]/[S]` で確認（Unity の GUID 引き継ぎ）。出力が複数あるタスクは 1 つ目の出力から順に聞き、Skip すると次の出力について聞く。出力側に `.meta` が既にあれば触らない |
 | `delete_source` | `"never"`（既定）/ `"ask"`: 全ファイル処理後、成功したファイルの元ファイルを削除するか `[Y]/[S]` で 1 回だけ確認。出力が全部できたものだけが対象（出力のないタスクでは削除しない）。残っている `<元ファイル>.meta` も一緒に削除。`rename_meta` と両方あるときはリネーム → 削除の順に聞く |
 | `description` | 一覧・メニューに表示する名前 |
+| `params` | 実行時に 1 回だけ入力させる値。`[<task>.params.<名前>]` に `prompt`（質問文）/ `default`（空 Enter 時の値）/ `pattern`（受け付ける正規表現、全体一致）を書く。`cmd` / `output` では `{<名前>}`、`script` では環境変数 `RUNNER_PARAM_<名前の大文字>` で参照。`--param 名前=値` を渡すと聞かない |
 
-プレースホルダ: `{path}` `{dir}` `{name}` `{stem}` `{ext}` `{output}`。
+```toml
+[image_resize.params.size]
+prompt = "Resize to (N or WxH)"
+default = "1024"
+pattern = '[1-9][0-9]*([xX][1-9][0-9]*)?'
+```
+
+プレースホルダ: `{path}` `{dir}` `{name}` `{stem}` `{ext}` `{output}` と `params` の各名前。
 
 `script` からは `file_task_runner.colors`（ANSI 色、ハッシュカラー）を import できる。
 
@@ -82,15 +90,15 @@ pause = "on_error"
 
 | タスク | 内容 |
 |---|---|
-| `convert2mp4` / `convert2mp3` / `convert2png` / `convert2wav` | ffmpeg で変換（wav は 22050Hz / mono / pcm_s16le）。完了後に `.meta` リネームと元ファイル削除を確認 |
+| `convert2mp4` | ffmpeg で MP4 に変換。完了後に `.meta` リネームと元ファイル削除を確認 |
 | `convert2flac` | wav / aiff を FLAC に変換（48kHz 超は 48k / 44.1k に、常に 16bit。精度が落ちるときだけディザ）。完了後に `.meta` リネームと元ファイル削除を確認 |
-| `split_channels` | ステレオ音声を持つファイル（拡張子不問）の L/R を `_left.wav` / `_right.wav` に分割。元のサンプル形式のまま（劣化なし）。必要なチャンネルだけ `convert2flac` などにかける。完了後に元ファイル削除を確認 |
+| `split_channels` | ステレオ音声を持つファイル（拡張子不問）の L/R を `_left.wav` / `_right.wav` に分割。元のサンプル形式のまま（劣化なし）。必要なチャンネルだけ `convert2flac` などにかける。完了後に `.meta` を `_left.wav.meta` → （Skip なら）`_right.wav.meta` にリネームするかと、元ファイル削除を確認 |
 | `sha256` | SHA-256 を sha256sum 形式（`<hash> *<name>`）で `.sha256` に保存 |
 | `claude_translate_jp` | claude CLI で日本語訳し `_jp` 付きで保存 |
-| `image_resize_1024` | 1024x1024 にリサイズして `output/` に保存 |
+| `image_resize` | 実行時に聞いたサイズ（`1024` で正方形、`1920x1080` で縦横指定、既定 1024）にリサイズし、同じフォルダに `<名前>_<サイズ>.<拡張子>` で保存。完了後に `.meta` リネームと元ファイル削除を確認 |
 | `check_image_size` | 画像サイズを拡張子別の色で表示（2048 超は赤） |
 | `ffprobe_simple` | codec / 解像度 / FPS / 音声有無を色付きで表示 |
-| `docx2md` / `docx2txt` | docx を Markdown / テキストに変換 |
+| `docx2md` | docx を Markdown に変換。完了後に `.meta` リネームと元ファイル削除を確認 |
 
 ## 開発
 

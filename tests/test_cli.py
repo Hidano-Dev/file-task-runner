@@ -254,6 +254,120 @@ def test_delete_source_also_deletes_leftover_meta(home, tmp_path):
     assert (tmp_path / "a.bak").exists()
 
 
+SPLIT = "import sys, shutil; [shutil.copy(sys.argv[1], o) for o in sys.argv[2:]]"
+SPLIT_TASK = (f"[split]\ncmd = [{toml_str(sys.executable)}, '-c', {toml_str(SPLIT)}, '{{path}}', "
+              "'{output[0]}', '{output[1]}']\n"
+              'output = ["{dir}/{stem}_left.bak", "{dir}/{stem}_right.bak"]\n'
+              'rename_meta = "ask"\n')
+
+
+@pytest.mark.parametrize(("answers", "moved_to"), [
+    (["y"], "a_left.bak.meta"),
+    (["s", "y"], "a_right.bak.meta"),
+    (["s", "s"], None),
+])
+def test_rename_meta_offers_each_output_in_order(home, tmp_path, monkeypatch, answers, moved_to):
+    add_task(home, SPLIT_TASK)
+    src = write(tmp_path / "a.txt", "A")
+    write(tmp_path / "a.txt.meta", "guid: x\n")
+    it = iter(answers)
+    monkeypatch.setattr("builtins.input", lambda _: next(it))
+    assert cli.main(["split", str(src), "--no-pause"]) == 0
+    assert list(it) == []  # every answer was asked for, no more
+    metas = {p.name for p in tmp_path.glob("*.meta")}
+    assert metas == {moved_to or "a.txt.meta"}
+
+
+def test_rename_meta_falls_back_to_next_output_when_first_has_meta(home, tmp_path, monkeypatch, capsys):
+    add_task(home, SPLIT_TASK)
+    src = write(tmp_path / "a.txt", "A")
+    write(tmp_path / "a.txt.meta", "guid: x\n")
+    write(tmp_path / "a_left.bak.meta", "guid: left\n")
+    monkeypatch.setattr("builtins.input", lambda _: "y")
+    assert cli.main(["split", str(src), "--no-pause"]) == 0
+    assert (tmp_path / "a_right.bak.meta").read_text() == "guid: x\n"
+    assert (tmp_path / "a_left.bak.meta").read_text() == "guid: left\n"
+    assert "not renamed" not in capsys.readouterr().out
+
+
+PARAM_TASK = (f'[copy]\ncmd = {python_cmd(COPY)}\noutput = "{{dir}}/{{stem}}_{{size}}.bak"\n'
+              'ext = [".txt"]\n'
+              "[copy.params.size]\nprompt = 'Size'\ndefault = '8'\npattern = '[0-9]+'\n")
+
+
+def test_param_is_asked_once_and_used_in_output(home, tmp_path, monkeypatch, capsys):
+    add_task(home, PARAM_TASK)
+    write(tmp_path / "a.txt", "A")
+    write(tmp_path / "b.txt", "B")
+    answers = iter(["abc", "32"])  # invalid first, then valid
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert run("copy", str(tmp_path)) == 0
+    assert (tmp_path / "a_32.bak").read_text() == "A"
+    assert (tmp_path / "b_32.bak").read_text() == "B"
+    assert "invalid value: 'abc'" in capsys.readouterr().out
+
+
+def test_param_default_and_cli_value(home, tmp_path, monkeypatch):
+    add_task(home, PARAM_TASK)
+    src = write(tmp_path / "a.txt", "A")
+    monkeypatch.setattr("builtins.input", lambda _: "")
+    assert run("copy", str(src)) == 0
+    assert (tmp_path / "a_8.bak").exists()
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("must not ask"))
+    assert run("copy", str(src), "--param", "size=5") == 0
+    assert (tmp_path / "a_5.bak").exists()
+    assert run("copy", str(src), "--param", "size=x") == 2
+    assert run("copy", str(src), "--param", "nope=1") == 2
+
+
+def test_param_prompt_cancel_runs_nothing(home, tmp_path, monkeypatch):
+    add_task(home, PARAM_TASK)
+    src = write(tmp_path / "a.txt", "A")
+
+    def eof(_):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", eof)
+    assert run("copy", str(src)) == 1
+    assert list(tmp_path.glob("*.bak")) == []
+
+
+def test_param_is_passed_to_scripts_as_env(home, tmp_path):
+    write(home / "tasks" / "env.py",
+          "import os, sys, pathlib\npathlib.Path(sys.argv[2]).write_text(os.environ['RUNNER_PARAM_SIZE'])\n")
+    add_task(home, '[t]\nscript = "env.py"\noutput = "{dir}/{stem}.out"\n'
+                   "[t.params.size]\nprompt = 'Size'\n")
+    src = write(tmp_path / "a.txt")
+    assert run("t", str(src), "--param", "size=640x480") == 0
+    assert (tmp_path / "a.out").read_text() == "640x480"
+
+
+def test_image_resize_scale_arg():
+    sys.path.insert(0, str(builtin_tasks_dir()))
+    from image_resize import scale_arg
+
+    assert scale_arg("1024") == "1024:1024"
+    assert scale_arg("1920X1080") == "1920:1080"
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_builtin_image_resize_writes_next_to_input_and_moves_meta(home, tmp_path):
+    import subprocess
+
+    src = tmp_path / "img.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x32",
+                    "-frames:v", "1", str(src)], check=True)
+    write(tmp_path / "img.png.meta", "guid: x\n")
+    assert cli.main(["image_resize", str(src), "--param", "size=16x8", "--no-pause",
+                     "--rename-meta", "yes", "--delete-source", "yes"]) == 0
+    out = tmp_path / "img_16x8.png"
+    info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height",
+                           "-of", "csv=p=0", str(out)], capture_output=True, text=True, check=True)
+    assert info.stdout.strip() == "16,8"
+    assert (tmp_path / "img_16x8.png.meta").read_text(encoding="utf-8") == "guid: x\n"
+    assert not src.exists() and not (tmp_path / "img.png.meta").exists()
+
+
 @pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
 def test_split_channels_keeps_24bit_and_skips_mono(home, tmp_path, capsys):
     import subprocess

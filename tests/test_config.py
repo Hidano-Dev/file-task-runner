@@ -6,7 +6,8 @@ from file_task_runner.config import ConfigError, builtin_tasks_dir, load_file, l
 
 def test_builtin_tasks_load_and_scripts_exist():
     tasks = load_tasks([builtin_tasks_dir()])
-    assert {"convert2mp4", "convert2mp3", "check_image_size", "docx2md"} <= set(tasks)
+    assert {"convert2mp4", "image_resize", "check_image_size", "docx2md"} <= set(tasks)
+    assert [p.name for p in tasks["image_resize"].params] == ["size"]
     for task in tasks.values():
         if task.script is not None:
             assert task.script.is_file(), task.name
@@ -50,6 +51,11 @@ description = "Desc"
     'cmd = ["a"]\npause = "sometimes"',
     'cmd = ["a"]\nos = ["linux"]',
     'cmd = ["a"]\ntypo = 1',
+    'cmd = ["a"]\nparams.stem = {}',
+    'cmd = ["a"]\nparams.Size = {}',
+    'cmd = ["a"]\nparams.size = { typo = 1 }',
+    'cmd = ["a"]\nparams.size = { pattern = "[" }',
+    'cmd = ["a"]\nparams.size = { pattern = "[0-9]+", default = "abc" }',
 ])
 def test_invalid_task(tmp_path, body):
     path = write(tmp_path / "t.toml", f"[t]\n{body}\n")
